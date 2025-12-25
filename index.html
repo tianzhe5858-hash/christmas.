@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>圣诞节快乐</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #000;
+            /* 纯黑背景配合径向渐变，为了衬托高亮粒子 */
+            background: radial-gradient(circle at center, #1a0b2e 0%, #000000 90%);
+            font-family: 'Times New Roman', serif;
+            touch-action: none; /* 禁止浏览器默认滚动 */
+        }
+
+        /* 顶部文字 - 发光特效 */
+        .title-layer {
+            position: absolute;
+            top: 5%;
+            left: 0;
+            width: 100%;
+            text-align: center;
+            pointer-events: none;
+            z-index: 100;
+            mix-blend-mode: screen; /* 滤色模式，更亮 */
+        }
+
+        .main-text {
+            font-size: 2.5rem;
+            color: #fff;
+            font-weight: 800;
+            text-transform: uppercase;
+            /* 多重文字阴影制造霓虹感 */
+            text-shadow: 
+                0 0 5px #fff,
+                0 0 10px #fff,
+                0 0 20px #ff00de,
+                0 0 40px #ff00de,
+                0 0 80px #ff00de;
+            animation: textFlicker 2s infinite alternate;
+        }
+
+        .sub-text {
+            font-size: 1rem;
+            color: #0ff;
+            letter-spacing: 0.5rem;
+            margin-top: 10px;
+            text-shadow: 0 0 10px #0ff;
+        }
+
+        @keyframes textFlicker {
+            0% { opacity: 1; }
+            50% { opacity: 0.8; text-shadow: 0 0 10px #fff, 0 0 20px #ff00de; }
+            100% { opacity: 1; }
+        }
+
+        /* 底部控制栏 */
+        .controls {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            height: 120px;
+            background: linear-gradient(to top, rgba(0,0,0,0.8), transparent);
+            z-index: 99;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .upload-btn {
+            background: rgba(255, 0, 222, 0.2);
+            border: 1px solid #ff00de;
+            color: #fff;
+            padding: 10px 30px;
+            border-radius: 50px;
+            font-size: 14px;
+            cursor: pointer;
+            box-shadow: 0 0 15px #ff00de, inset 0 0 10px #ff00de;
+            transition: 0.3s;
+            text-shadow: 0 0 5px #fff;
+            margin-bottom: 10px;
+        }
+        .upload-btn:active { background: #ff00de; color: #000; }
+
+        .hint {
+            color: rgba(255,255,255,0.5);
+            font-size: 12px;
+        }
+        
+        #fileInput { display: none; }
+
+    </style>
+</head>
+<body>
+
+    <div class="title-layer">
+        <div class="main-text"> <br>圣诞节快乐</div>
+        <div class="sub-text">MERRY CHRISTMAS</div>
+    </div>
+
+    <div class="controls">
+        <label for="fileInput" class="upload-btn">📷 上传照片 (点亮回忆)</label>
+        <div class="hint">🖐️ 全屏皆可拖拽控制旋转</div>
+        <input type="file" id="fileInput" multiple accept="image/*">
+    </div>
+
+    <canvas id="canvas"></canvas>
+
+<script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+
+    let w, h;
+    
+    // 场景对象
+    let particles = [];
+    let photos = [];
+    let loadedImages = [];
+    
+    // --- 核心交互变量 ---
+    let rotateX = 0; // 上下翻转角度
+    let rotateY = 0; // 左右旋转角度
+    let autoRotate = true; // 是否自动旋转
+    
+    // 拖拽相关
+    let isDragging = false;
+    let lastMouseX = 0;
+    let lastMouseY = 0;
+    let velocityX = 0; // 惯性速度
+    let velocityY = 0;
+
+    function resize() {
+        w = canvas.width = window.innerWidth;
+        h = canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // ==========================================
+    // 1. 强化的交互逻辑 (惯性+全向控制)
+    // ==========================================
+    const startDrag = (x, y) => {
+        isDragging = true;
+        autoRotate = false; // 触摸时停止自动旋转
+        lastMouseX = x;
+        lastMouseY = y;
+        velocityX = 0;
+        velocityY = 0;
+    };
+
+    const moveDrag = (x, y) => {
+        if (!isDragging) return;
+        
+        // 计算差值
+        let dx = x - lastMouseX;
+        let dy = y - lastMouseY;
+        
+        // 更新旋转角度 (灵敏度 0.005)
+        rotateY += dx * 0.005; 
+        rotateX -= dy * 0.005; // Y轴移动对应X轴旋转
+        
+        // 限制上下翻转角度，防止翻得底朝天
+        rotateX = Math.max(-0.5, Math.min(0.5, rotateX));
+
+        // 记录速度用于惯性
+        velocityX = dx * 0.005;
+        velocityY = dy * 0.005;
+
+        lastMouseX = x;
+        lastMouseY = y;
+    };
+
+    const endDrag = () => {
+        isDragging = false;
+        // 可以在这里决定是否恢复自动旋转，或者保持惯性
+    };
+
+    // 绑定事件
+    canvas.addEventListener('mousedown', e => startDrag(e.clientX, e.clientY));
+    canvas.addEventListener('mousemove', e => moveDrag(e.clientX, e.clientY));
+    window.addEventListener('mouseup', endDrag);
+
+    canvas.addEventListener('touchstart', e => startDrag(e.touches[0].clientX, e.touches[0].clientY));
+    canvas.addEventListener('touchmove', e => {
+        // e.preventDefault(); // 防止滚动
+        moveDrag(e.touches[0].clientX, e.touches[0].clientY);
+    }, {passive: false});
+    window.addEventListener('touchend', endDrag);
+
+
+    // ==========================================
+    // 2. 粒子系统 (高亮版)
+    // ==========================================
+    class Particle {
+        constructor(type) {
+            this.type = type; // 'tree', 'snow', 'heart'
+            this.reset();
+        }
+
+        reset() {
+            if (this.type === 'snow') {
+                this.x = (Math.random() - 0.5) * w * 2;
+                this.y = (Math.random() - 0.5) * h * 2;
+                this.z = (Math.random() - 0.5) * 1000;
+                this.size = Math.random() * 2;
+                this.speed = 1 + Math.random() * 3;
+            } else {
+                // 树粒子
+                let h_total = h * 0.8;
+                if(h_total > 700) h_total = 700;
+
+                this.p = Math.random(); // 0(顶) - 1(底)
+                
+                // 树形公式：更修长
+                let r = Math.pow(this.p, 0.9) * 260; 
+                let angle = this.p * Math.PI * 20 + Math.random()*0.5; // 稍微打散
+
+                this.tx = Math.cos(angle) * r;
+                this.ty = (this.p - 0.5) * h_total + 50; // 居中微调
+                this.tz = Math.sin(angle) * r;
+
+                // 霓虹配色
+                let c = Math.random();
+                if(c > 0.95) { 
+                    this.color = '#fff'; this.size = 3; // 白光
+                } else if(c > 0.85) { 
+                    this.color = '#ff00de'; this.size = 2.5; // 赛博粉
+                } else if(c > 0.75) { 
+                    this.color = '#00ffff'; this.size = 2.5; // 青色
+                } else {
+                    // 荧光绿范围
+                    this.color = `hsl(${100 + Math.random()*50}, 100%, 60%)`;
+                    this.size = 1.5;
+                }
+            }
+        }
+
+        updateAndDraw(cx, cy, rx, ry, time) {
+            let x, y, z;
+
+            if (this.type === 'snow') {
+                this.y += this.speed;
+                if(this.y > h) this.y = -h;
+                x = this.x;
+                y = this.y;
+                z = this.z;
+                
+                // 雪花也要参与简单的 3D 旋转吗？不，雪花做背景更好，只做透视
+                let fov = 400;
+                let scale = fov / (fov + z);
+                if(scale < 0) return;
+                
+                ctx.fillStyle = `rgba(255,255,255,${0.3 + Math.random()*0.3})`;
+                ctx.beginPath();
+                ctx.arc(cx + x, cy + y*scale, this.size * scale, 0, Math.PI*2);
+                ctx.fill();
+
+            } else {
+                // 3D 旋转逻辑 (先绕X轴，再绕Y轴)
+                // 原始坐标
+                let px = this.tx;
+                let py = this.ty;
+                let pz = this.tz;
+
+                // 绕 X 轴旋转 (Tilt)
+                let y1 = py * Math.cos(rx) - pz * Math.sin(rx);
+                let z1 = pz * Math.cos(rx) + py * Math.sin(rx);
+
+                // 绕 Y 轴旋转 (Spin)
+                let x2 = px * Math.cos(ry) - z1 * Math.sin(ry);
+                let z2 = z1 * Math.cos(ry) + px * Math.sin(ry);
+                
+                let fov = 450;
+                let scale = fov / (fov + z2);
+                if(scale < 0) return;
+
+                let size = this.size * scale;
+                
+                // 闪烁
+                let blink = 0.8 + 0.5 * Math.sin(time * 5 + px);
+                
+                ctx.fillStyle = this.color;
+                ctx.globalAlpha = Math.min(1, blink);
+                ctx.beginPath();
+                ctx.arc(cx + x2 * scale, cy + y1 * scale, size, 0, Math.PI*2);
+                ctx.fill();
+                ctx.globalAlpha = 1;
+            }
+        }
+    }
+
+    // ==========================================
+    // 3. 照片卡片系统
+    // ==========================================
+    class Photo {
+        constructor(img, idx, total) {
+            this.img = img;
+            let p = idx / total;
+            let h_total = Math.min(h * 0.8, 700);
+            
+            // 挂载点
+            this.baseY = (p - 0.45) * h_total + 50; 
+            let r = Math.pow(p, 0.9) * 280 + 30; // 挂外面一点
+            let angle = p * Math.PI * 6;
+
+            this.baseX = Math.cos(angle) * r;
+            this.baseZ = Math.sin(angle) * r;
+        }
+
+        draw(cx, cy, rx, ry) {
+            // 同样的 3D 变换
+            let py = this.baseY;
+            let pz = this.baseZ;
+            let px = this.baseX;
+
+            let y1 = py * Math.cos(rx) - pz * Math.sin(rx);
+            let z1 = pz * Math.cos(rx) + py * Math.sin(rx);
+
+            let x2 = px * Math.cos(ry) - z1 * Math.sin(ry);
+            let z2 = z1 * Math.cos(ry) + px * Math.sin(ry);
+
+            let scale = 450 / (450 + z2);
+            if(scale < 0) return;
+
+            let size = 60 * scale;
+            let x2d = cx + x2 * scale;
+            let y2d = cy + y1 * scale;
+
+            // 照片不使用 lighter 模式，否则会过曝看不清
+            // 所以我们需要在主循环里切换 context 状态
+            
+            // 边框 (发光)
+            ctx.shadowBlur = 10;
+            ctx.shadowColor = "#0ff";
+            ctx.fillStyle = "#fff";
+            ctx.fillRect(x2d - size/2, y2d - size/2, size, size*1.2);
+            ctx.shadowBlur = 0;
+
+            if(this.img) {
+                ctx.drawImage(this.img, x2d - size/2+2, y2d - size/2+2, size-4, size-4);
+            } else {
+                ctx.fillStyle = "#222";
+                ctx.fillRect(x2d - size/2+2, y2d - size/2+2, size-4, size-4);
+            }
+        }
+    }
+
+    // --- 初始化 ---
+    function init() {
+        particles = [];
+        // 1500个高亮粒子
+        for(let i=0; i<1500; i++) particles.push(new Particle('tree'));
+        // 300个背景雪花
+        for(let i=0; i<300; i++) particles.push(new Particle('snow'));
+        
+        updatePhotos();
+    }
+
+    function updatePhotos() {
+        photos = [];
+        let count = loadedImages.length > 0 ? loadedImages.length : 6;
+        for(let i=0; i<count; i++) {
+            photos.push(new Photo(loadedImages[i] || null, i, count));
+        }
+    }
+
+    // 上传监听
+    document.getElementById('fileInput').addEventListener('change', (e) => {
+        if(e.target.files.length) {
+            loadedImages = [];
+            let files = Array.from(e.target.files);
+            let loaded = 0;
+            files.forEach(f => {
+                let r = new FileReader();
+                r.onload = evt => {
+                    let i = new Image();
+                    i.src = evt.target.result;
+                    i.onload = () => {
+                        loadedImages.push(i);
+                        loaded++;
+                        if(loaded === files.length) updatePhotos();
+                    }
+                };
+                r.readAsDataURL(f);
+            });
+        }
+    });
+
+    init();
+
+    // ==========================================
+    // 4. 渲染循环 (Animation Loop)
+    // ==========================================
+    let time = 0;
+    function animate() {
+        // 清屏
+        ctx.clearRect(0, 0, w, h);
+        
+        const cx = w / 2;
+        const cy = h / 2;
+
+        time += 0.02;
+
+        // 惯性处理
+        if (!isDragging) {
+            rotateY += velocityX;
+            rotateX += velocityY;
+            velocityX *= 0.95; // 阻力
+            velocityY *= 0.95;
+            
+            // 自动旋转兜底
+            if (autoRotate && Math.abs(velocityX) < 0.001) {
+                rotateY += 0.005; 
+            }
+        }
+
+        // 1. 绘制雪花 (正常模式)
+        ctx.globalCompositeOperation = 'source-over';
+        particles.forEach(p => {
+            if(p.type === 'snow') p.updateAndDraw(cx, cy, rotateX, rotateY, time);
+        });
+
+        // 2. 绘制发光树 (高亮模式!)
+        ctx.globalCompositeOperation = 'lighter'; // 关键：叠加发光
+        particles.forEach(p => {
+            if(p.type !== 'snow') p.updateAndDraw(cx, cy, rotateX, rotateY, time);
+        });
+        
+        // 绘制顶部爱心 (也发光)
+        drawGlowingHeart(cx, cy, rotateX, rotateY, time);
+
+        // 3. 绘制照片 (切回正常模式，否则照片会发白)
+        ctx.globalCompositeOperation = 'source-over';
+        // 排序
+        photos.sort((a, b) => {
+             // 简单的Z深度排序
+             // 这里简化计算，只算旋转后的Z
+             // (省略复杂数学，直接画在最上层通常效果最好)
+             return 0; 
+        });
+        photos.forEach(p => p.draw(cx, cy, rotateX, rotateY));
+
+        requestAnimationFrame(animate);
+    }
+
+    function drawGlowingHeart(cx, cy, rx, ry, time) {
+        // 计算爱心中心点的 3D 位置
+        let h_total = Math.min(h * 0.8, 700);
+        let py = -0.5 * h_total + 30; // 树顶
+        let px = 0;
+        let pz = 0;
+
+        // 旋转
+        let y1 = py * Math.cos(rx) - pz * Math.sin(rx);
+        let z1 = pz * Math.cos(rx) + py * Math.sin(rx);
+        let x2 = px * Math.cos(ry) - z1 * Math.sin(ry);
+        let z2 = z1 * Math.cos(ry) + px * Math.sin(ry);
+
+        let scale = 450 / (450 + z2);
+        
+        let beat = 1 + Math.sin(time * 8) * 0.15; // 快速心跳
+        
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.shadowBlur = 30;
+        ctx.shadowColor = "#ff0000";
+        ctx.fillStyle = "#ff0033";
+        
+        ctx.save();
+        ctx.translate(cx + x2*scale, cy + y1*scale);
+        ctx.scale(beat * scale, beat * scale);
+        ctx.beginPath();
+        ctx.moveTo(0,0);
+        ctx.bezierCurveTo(-15,-15, -30,10, 0,30);
+        ctx.bezierCurveTo(30,10, 15,-15, 0,0);
+        ctx.fill();
+        ctx.restore();
+        
+        ctx.shadowBlur = 0;
+    }
+
+    animate();
+
+</script>
+</body>
+</html>
